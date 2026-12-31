@@ -59,7 +59,7 @@ On Windows, paste one of these into the address bar of any folder. On a Mac, use
 
 ## What leaves your computer
 
-Your data is stored only on your computer, and FinanceOS only answers that computer. When you connect a bank, you sign in with Plaid, so FinanceOS never sees your bank password. If you add a Groq key, each question to the Copilot sends Groq your balances and your totals by category and merchant, without account numbers or the names of people you've paid. If you add Kraken keys, prices are looked up at Kraken and Yahoo Finance.
+Your data is stored only on your computer, and FinanceOS only answers that computer. When you connect a bank, you sign in with Plaid, so FinanceOS never sees your bank password. If you add a Groq key, each question to the Copilot also sends Groq a summary of your money: balances, income, bills, goals, and totals by category and merchant. It leaves out account numbers and the names of people you've paid. If you add Kraken keys, prices are looked up at Kraken and Yahoo Finance.
 
 ## How the numbers work
 

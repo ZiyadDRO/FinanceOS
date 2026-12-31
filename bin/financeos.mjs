@@ -27,6 +27,9 @@ if (process.platform === "darwin" && !process.env.FINANCEOS_IN_WINDOW) {
   process.exit(spawnSync("/bin/bash", [path.join(SOURCE, "bin", "financeos.sh"), ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1);
 }
 
+// Node.js for ARM can't load Prisma's engine for Windows, but Windows can run it as a program of its own.
+if (WINDOWS && process.arch === "arm64") process.env.PRISMA_CLIENT_ENGINE_TYPE = "binary";
+
 const BASE = process.env.FINANCEOS_HOME || path.join(
   WINDOWS ? process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local") : process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"),
   "FinanceOS",
@@ -51,6 +54,9 @@ const fileUrl = (file) => `file:${file.replaceAll("\\", "/")}`;
 const remove = (target) => fs.promises.rm(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 const tail = (file) => read(file).split("\n").slice(-15).join("\n");
 
+/** On Windows, whatever runs in this window renames it. This puts its own name back. */
+const nameWindow = () => { if (WINDOWS) process.title = command === "demo" ? "FinanceOS demo" : "FinanceOS"; };
+
 /** Runs a command in the build folder, with its output in build.log. */
 function run(file, args, env = {}, shell = false) {
   const log = fs.openSync(BUILD_LOG, "a");
@@ -66,7 +72,7 @@ const prisma = (args, db) => tool("prisma/build/index.js", args, { DATABASE_URL:
 /** The same, for something slow: shows a line of dots until it's done. */
 async function slowly(what, job) {
   process.stdout.write(what);
-  const dots = setInterval(() => process.stdout.write("."), 2000);
+  const dots = setInterval(() => { nameWindow(); process.stdout.write("."); }, 3000);
   const ok = await job().finally(() => clearInterval(dots));
   say(ok ? " done" : " failed");
   return ok;
@@ -204,6 +210,7 @@ async function backup() {
   fs.mkdirSync(BACKUPS, { recursive: true });
   const d = new Date(), two = (n) => String(n).padStart(2, "0");
   const file = path.join(BACKUPS, `finance-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.db`);
+  if (fs.existsSync(file)) return true; // saved within this same second
   const code = `const { PrismaClient } = require("@prisma/client"), db = new PrismaClient();
     db.$executeRawUnsafe("VACUUM INTO '" + process.argv[1].replaceAll("'", "''") + "'").then(() => db.$disconnect(), (e) => { console.error(e); process.exit(1); });`;
   const ok = await run(NODE, ["-e", code, file], { DATABASE_URL: fileUrl(DB) });
@@ -232,7 +239,11 @@ async function onlyWindow(version) {
     openPage(other.url);
     process.exit(0);
   }
-  if (other) { say("Closing the FinanceOS window that was open, to start with your changes..."); await otherWindow("stop"); await wait(1000); }
+  if (other) {
+    say("Closing the FinanceOS window that was open, to start with your changes...");
+    await otherWindow("stop");
+    for (let i = 0; i < 100 && (await otherWindow()); i++) await wait(100); // until it's gone, and has let go of its port
+  }
   if (!WINDOWS) fs.rmSync(PIPE, { force: true });
   await new Promise((done) => net.createServer((c) => {
     c.on("error", () => {}).once("data", (message) => { c.end(JSON.stringify(open)); if (String(message) === "stop") c.once("finish", () => stop(0)); });
@@ -242,7 +253,14 @@ async function onlyWindow(version) {
 // ---- running --------------------------------------------------------------------------------
 
 let server = null, stopping = false;
-function stop(code) { stopping = true; server?.kill(); process.exit(code); }
+/** The server ends by itself once its input closes, and is only stopped by force if it doesn't. */
+async function stop(code) {
+  stopping = true;
+  server?.stdin.end();
+  await Promise.race([server?.ended, wait(3000)]);
+  server?.kill();
+  process.exit(code);
+}
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(0));
 
 const isFree = (port, host) => new Promise((done) => {
@@ -259,8 +277,8 @@ async function startServer({ version, port, db, env, log }) {
   if ((fs.statSync(log, { throwIfNoEntry: false })?.size ?? 0) > 2e6) fs.renameSync(log, `${log}.old`);
   const out = fs.openSync(log, "a");
   fs.writeSync(out, `--- ${new Date().toISOString()} starting version ${version}\n`);
-  // The server watches its input, so it also stops if this window is closed by force.
-  const child = spawn(NODE, ["-e", "process.stdin.on('end', () => process.exit()).resume(); require('./server.js')"], {
+  // The server watches its input, so it also shuts down properly if this window is closed by force.
+  const child = spawn(NODE, ["-e", "process.stdin.on('end', () => { process.emit('SIGTERM'); setTimeout(process.exit, 500, 0); }).resume(); require('./server.js')"], {
     cwd: path.join(VERSIONS, version), stdio: ["pipe", out, out], windowsHide: true,
     env: { ...process.env, ...env, NODE_ENV: "production", PORT: String(port), HOSTNAME: env.FINANCEOS_HOST || "127.0.0.1", DATABASE_URL: fileUrl(db), FINANCEOS_BUILD: version },
   });
@@ -271,7 +289,7 @@ async function startServer({ version, port, db, env, log }) {
   void child.ended.then(() => { running = false; });
   for (let i = 0; i < 240 && running; i++) {
     const health = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null);
-    if (health?.ok && health.build === version) return true;
+    if (health?.ok && health.build === version) { nameWindow(); return true; }
     await wait(500);
   }
   child.kill();
