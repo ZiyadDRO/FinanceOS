@@ -6,7 +6,7 @@ It can fetch transactions from your banks by itself, or you can add accounts by 
 
 ## Set it up on Windows
 
-1. Install [Node.js](https://nodejs.org/en/download). Choose the LTS version and keep the suggested settings.
+1. Install [Node.js](https://nodejs.org/en/download), which is free. On that page, scroll past the commands and click the green **Windows Installer (.msi)** button. Open the file it downloads and keep the suggested settings.
 2. [Download FinanceOS](https://github.com/ZiyadDRO/FinanceOS/archive/refs/heads/main.zip).
 3. Right-click the ZIP file and choose **Properties**. If there is an **Unblock** box at the bottom, tick it and click OK. Without this, Windows may refuse to open the file in step 5.
 4. Right-click the ZIP file again and choose **Extract All**. Open the new folder, and the one inside it, until you see **Start FinanceOS**.
@@ -18,7 +18,7 @@ To start it whenever you sign in to Windows, press Windows + R, type `shell:star
 
 ## Set it up on a Mac
 
-1. Install [Node.js](https://nodejs.org/en/download), then [download FinanceOS](https://github.com/ZiyadDRO/FinanceOS/archive/refs/heads/main.zip) and open the ZIP file.
+1. Install [Node.js](https://nodejs.org/en/download) with the green **macOS Installer (.pkg)** button. Then [download FinanceOS](https://github.com/ZiyadDRO/FinanceOS/archive/refs/heads/main.zip) and open the ZIP file.
 2. Open Terminal and type `bash` and a space. Drag the file `financeos.sh` from the `bin` folder into the window, and press Return.
 
 On a Mac, FinanceOS runs in the background and starts by itself when you log in. The `mac` folder has **Start FinanceOS** and **Stop FinanceOS**.

@@ -26,8 +26,9 @@ echo.
 echo FinanceOS needs Node.js, which is free.
 echo.
 echo   1. Press any key to open nodejs.org.
-echo   2. Download the LTS version and install it with the suggested settings.
-echo   3. Open Start FinanceOS again.
+echo   2. Scroll down and click the green Windows Installer button.
+echo   3. Open the file it downloads and keep the suggested settings.
+echo   4. Open Start FinanceOS again.
 pause >nul
 start "" "https://nodejs.org/en/download"
 exit /b 1
