@@ -3,12 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbo -H 127.0.0.1",
+    "dev": "prisma generate && next dev --turbo -H 127.0.0.1",
     "build": "prisma generate && next build",
     "start": "node bin/financeos.mjs start",
     "demo": "node bin/financeos.mjs demo",
     "rebuild": "node bin/financeos.mjs rebuild",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
