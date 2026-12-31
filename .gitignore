@@ -1,0 +1,17 @@
+node_modules
+.next
+next-env.d.ts
+
+# Your settings and your data
+.env
+.env*.local
+*.db
+*.db-*
+*.db.bak
+backups
+
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+desktop.ini

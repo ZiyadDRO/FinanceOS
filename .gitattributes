@@ -1,0 +1,5 @@
+# The same line endings on every computer. Windows only runs .bat files reliably with its own.
+* text=auto eol=lf
+*.bat -text
+*.png binary
+*.woff2 binary

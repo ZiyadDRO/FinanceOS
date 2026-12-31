@@ -1,0 +1,260 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// A linked Plaid institution (one access_token per item)
+model PlaidItem {
+  id            String    @id @default(cuid())
+  itemId        String    @unique
+  accessToken   String
+  institution   String
+  cursor        String?   // transactions sync cursor
+  status        String    @default("active") // active | login_required | disconnected
+  errorCode     String?   // why the last sync failed, if it did
+  errorMessage  String?
+  lastSyncedAt  DateTime? // last successful sync
+  createdAt     DateTime  @default(now())
+  accounts      Account[]
+}
+
+model Account {
+  id              String    @id @default(cuid())
+  plaidAccountId  String?   @unique
+  plaidItem       PlaidItem? @relation(fields: [plaidItemId], references: [id], onDelete: Cascade)
+  plaidItemId     String?
+  name            String
+  officialName    String?
+  institution     String
+  mask            String?
+  type            String    // depository | credit | investment | loan | other
+  subtype         String?   // checking | savings | credit card | brokerage | 401k | ...
+  currentBalance  Float     @default(0)
+  availableBalance Float?
+  creditLimit     Float?
+  isoCurrency     String    @default("USD")
+  source          String    @default("plaid") // plaid | kraken | manual | demo
+  status          String    @default("active")
+  lastSyncedAt    DateTime?
+  createdAt       DateTime  @default(now())
+  transactions    Transaction[]
+  creditCard      CreditCard?
+  holdings        Holding[]
+}
+
+// User-defined spending categories (in addition to the built-in defaults)
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  color     String?
+  kind      String   @default("spending") // spending | income | investing | transfer
+  createdAt DateTime @default(now())
+}
+
+// Small app-wide values, e.g. categories you renamed
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  plaidTxnId      String?  @unique
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId       String
+  date            DateTime
+  authorizedDate  DateTime?
+  name            String   // merchant / description
+  merchantName    String?
+  amount          Float    // positive = money out (spend), negative = money in (income), Plaid convention
+  category        String   @default("Uncategorized")
+  categorySource  String   @default("auto") // auto | user | plaid
+  pending         Boolean  @default(false)
+  isoCurrency     String   @default("USD")
+  notes           String?
+  excluded        Boolean  @default(false) // exclude from budgets (e.g. transfers)
+  createdAt       DateTime @default(now())
+
+  @@index([date])
+  @@index([category])
+  @@index([accountId])
+}
+
+// Learned merchant -> category rules from user overrides
+model CategoryRule {
+  id        String   @id @default(cuid())
+  match     String   @unique // normalized merchant substring
+  category  String
+  hits      Int      @default(1)
+  createdAt DateTime @default(now())
+}
+
+model Budget {
+  id          String   @id @default(cuid())
+  category    String
+  amount      Float    // monthly amount for "commitment", per-paycheck amount for "flex"
+  period      String   @default("monthly") // weekly | biweekly | monthly | quarterly | annual
+  kind        String   @default("commitment") // commitment (time-based monthly due) | flex (per-paycheck spending)
+  rollover    Boolean  @default(true) // track unspent money from prior months as a reserve
+  createdAt   DateTime @default(now())
+
+  @@unique([category, period])
+}
+
+// A paycheck you expect (or received). Logged by you, then cross-referenced
+// against income transactions when the deposit actually lands.
+model Paycheck {
+  id             String   @id @default(cuid())
+  label          String?
+  expectedDate   DateTime
+  expectedAmount Float
+  actualDate     DateTime?
+  actualAmount   Float?
+  matchedTxnId   String?  @unique // transaction it reconciled against
+  status         String   @default("expected") // expected | received
+  createdAt      DateTime @default(now())
+  allocations    PaycheckAllocation[]
+}
+
+// How a paycheck is budgeted across categories.
+// For commitments, `month` ("YYYY-MM") says WHICH month's due this money funds —
+// an end-of-month check can finish July's car bill AND start August's.
+// Null month = the paycheck's own month (and always null for flex categories).
+model PaycheckAllocation {
+  id         String   @id @default(cuid())
+  paycheck   Paycheck @relation(fields: [paycheckId], references: [id], onDelete: Cascade)
+  paycheckId String
+  category   String
+  amount     Float
+  month      String?
+
+  @@index([paycheckId])
+}
+
+// A redirection of accumulated rollover reserve into a category's budget for a given month.
+// e.g. move $150 of unspent Groceries reserve into Fun Spending for 2026-07.
+model RolloverTransfer {
+  id           String   @id @default(cuid())
+  fromCategory String   // reserve source
+  toCategory   String   // category whose budget is boosted (can equal fromCategory)
+  amount       Float
+  month        String   // "YYYY-MM" — the month whose budget gets the boost
+  note         String?
+  createdAt    DateTime @default(now())
+
+  @@index([month])
+}
+
+model IncomePlan {
+  id          String   @id @default(cuid())
+  label       String
+  amount      Float
+  cadence     String   // weekly | biweekly | monthly | annual | onetime
+  type        String   @default("primary") // primary | bonus | side | onetime
+  nextDate    DateTime?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+// Holding cash: money reserved as untouchable savings — not spendable, not invested.
+// A rule skims a fixed $ or % off every paycheck automatically.
+model HoldingRule {
+  id          String   @id @default(cuid())
+  label       String
+  mode        String   @default("fixed") // fixed ($ per paycheck) | percent (% of each paycheck)
+  value       Float    // dollars if fixed, 0-100 if percent
+  minPaycheck Float    @default(300) // ignore income deposits smaller than this (refunds, etc.)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+// Manual holding-cash movements: + designates money into holding, − releases it back.
+model HoldingTxn {
+  id        String   @id @default(cuid())
+  amount    Float
+  note      String?
+  date      DateTime @default(now())
+}
+
+model Goal {
+  id            String   @id @default(cuid())
+  name          String
+  targetAmount  Float
+  currentAmount Float    @default(0)
+  monthly       Float?   // planned monthly contribution
+  targetDate    DateTime?
+  category      String   @default("Savings")
+  createdAt     DateTime @default(now())
+}
+
+model CreditCard {
+  id              String   @id @default(cuid())
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId       String   @unique
+  statementBalance Float?
+  lastStatementBalance Float?
+  minimumPayment  Float?
+  dueDate         DateTime?
+  apr             Float?
+  createdAt       DateTime @default(now())
+}
+
+model Subscription {
+  id          String   @id @default(cuid())
+  name        String
+  amount      Float
+  cadence     String   @default("monthly")
+  nextCharge  DateTime?
+  category    String   @default("Subscriptions")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  /// How the bank names it, so it still matches after you rename it.
+  match      String?
+}
+
+// Investment/retirement/crypto holdings
+model Holding {
+  id          String   @id @default(cuid())
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId   String
+  symbol      String
+  name        String?
+  quantity    Float
+  price       Float
+  value       Float
+  costBasis   Float?
+  updatedAt   DateTime @default(now())
+}
+
+// Daily net-worth snapshots for trend charts
+model FinancialSnapshot {
+  id            String   @id @default(cuid())
+  date          DateTime @unique
+  totalAssets   Float
+  totalLiabilities Float
+  netWorth      Float
+  spendableCash Float
+  createdAt     DateTime @default(now())
+}
+
+model CalendarEvent {
+  id        String   @id @default(cuid())
+  title     String
+  date      DateTime
+  amount    Float?
+  type      String   // payday | cc_due | rent | utility | insurance | subscription | purchase | goal
+  createdAt DateTime @default(now())
+}
+
+model AiMessage {
+  id            String   @id @default(cuid())
+  conversationId String  @default("default")
+  role          String   // user | assistant | system
+  content       String
+  createdAt     DateTime @default(now())
+}
