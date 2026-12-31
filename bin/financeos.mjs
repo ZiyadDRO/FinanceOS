@@ -180,6 +180,7 @@ async function makeVersion(version) {
   await copy(path.join(built, "standalone"), "");
   await copy(path.join(built, "static"), path.join(".next", "static"));
   await copy(path.join(BUILD, "public"), "public");
+  await copy(path.join(BUILD, "node_modules", ".prisma"), path.join("node_modules", ".prisma")); // Next.js can miss the database engine
   if (!fs.existsSync(path.join(to, "server.js"))) return false;
   fs.writeFileSync(path.join(to, "ready.txt"), version); // last, so a copy that was cut short is never used
   await remove(built); // several hundred MB that isn't needed any more
